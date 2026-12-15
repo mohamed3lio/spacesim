@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>MoonWalk — walk on the Moon</title>
+<meta name="description" content="An interactive walk on the lunar surface at 1.62 m/s2: jump 2.8 m high and stay in the air for nearly four seconds.">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+  #app { position: fixed; inset: 0; }
+  noscript { color: #dbe9f7; font: 14px/1.6 ui-monospace, monospace; padding: 24px; display: block; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript>MoonWalk needs JavaScript and WebGL2 to run.</noscript>
+<script src="./src/physics.js"></script>
+<script src="./src/engine.js"></script>
+<script src="./src/avatar.js"></script>
+<script src="./src/moon.js"></script>
+<script>
+  window.onerror = function (m, u, l, c, e) {
+    var pre = document.createElement("pre");
+    pre.id = "err";
+    pre.textContent = "ERR " + m + " @" + l + ":" + c;
+    document.body.appendChild(pre);
+  };
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var frames = parseInt(q.get('frames') || '0', 10);
+    var sim = new MoonWalkSim(document.getElementById('app'), { still: frames > 0 });
+    if (frames > 0) sim.maxFrames = frames;
+    if (q.get('fp') === '1') sim.third = false;
+    if (q.get('walk') === '1') sim.keys['w'] = true;
+    if (q.get('jump') === '1') { sim.player.vy = 3.0; sim.player.grounded = false; }
+    var ff = parseInt(q.get('ff') || '0', 10);
+    for (var i = 0; i < ff; i++) sim._step(1 / 60);
+    if (q.get('probe') === '1') {
+      var dt = 1 / 60, res = {};
+      var startY = sim.player.y, maxAlt = 0, n = 0;
+      sim.player.vy = 3.0; sim.player.grounded = false;
+      while (!sim.player.grounded && n < 1200) { sim._step(dt); n++; maxAlt = Math.max(maxAlt, sim.player.y - startY); }
+      res.jumpApex_m = Math.round(maxAlt * 100) / 100;
+      res.airtime_s = Math.round(n * dt * 100) / 100;
+      sim.keys['w'] = true;
+      for (var k = 0; k < 150; k++) sim._step(dt);
+      res.walk_speed_mps = Math.round((sim.player.speed || 0) * 100) / 100;
+      var pre = document.createElement('pre');
+      pre.id = 'probe';
+      pre.textContent = 'PROBE ' + JSON.stringify(res);
+      document.body.appendChild(pre);
+    }
+    if (q.get('dbg') === '1') {
+      sim._render();
+      var m = sim.proj, v = sim.view, pl = sim.player;
+      var w = [pl.x, pl.y + 1.15, pl.z, 1];
+      var c = [0, 0, 0, 0], d = [0, 0, 0, 0], r, r2;
+      for (r = 0; r < 4; r++) c[r] = m[r] * w[0] + m[4 + r] * w[1] + m[8 + r] * w[2] + m[12 + r] * w[3];
+      for (r2 = 0; r2 < 4; r2++) d[r2] = v[r2] * c[0] + v[4 + r2] * c[1] + v[8 + r2] * c[2] + v[12 + r2] * c[3];
+      var ndc = [d[0] / d[3], d[1] / d[3], d[2] / d[3]];
+      var pre = document.createElement('pre');
+      pre.textContent = 'DBG ndc=' + ndc.map(function (x) { return Math.round(x * 1000) / 1000; }).join(',') +
+        ' player=' + [pl.x, pl.y, pl.z].map(function (x) { return Math.round(x * 100) / 100; }).join(',') +
+        ' yaw=' + (Math.round(pl.yaw * 100) / 100);
+      document.body.appendChild(pre);
+    }
+    if (q.get('noshadow') === '1') sim.shadowFbo = null;
+    if (q.get('diag') === '1') {
+      setTimeout(function () {
+        var gl = sim.gl;
+        var px = new Uint8Array(4);
+        gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        var pre = document.createElement('pre');
+        pre.textContent = 'DIAG err=' + gl.getError() + ' buf=' + gl.drawingBufferWidth + 'x' + gl.drawingBufferHeight +
+          ' px=' + px.join(',') + ' frames=' + sim.frameCount + ' shadow=' + (sim.shadowFbo ? 'yes' : 'no');
+        document.body.appendChild(pre);
+      }, 1200);
+    }
+    if (q.get('nosuitshadow') === '1') sim.noSuitShadow = true;
+    window.moon = sim;
+  })();
+</script>
+</body>
+</html>
